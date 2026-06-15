@@ -19,8 +19,11 @@ dist-ssr
 
 # Test / build artifacts
 coverage/
-/database/*
 /uploads
+
+# Database: version the schema/DDL, ignore data dumps and connection notes
+/database/*
+!/database/script.sql
 
 # SDD agent registry (auto-generated)
 .atl/

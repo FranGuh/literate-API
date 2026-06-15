@@ -165,13 +165,15 @@ describe('POST /api/auth/login', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('idempotency: replay returns 200 with cached body', async () => {
+  it('idempotency: first use reserves the key and runs the handler', async () => {
     const existingUser = factories.createTestUser();
     db.query
-      // First call: idempotency check (no existing key)
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
-      // Second call: lookup user
-      .mockResolvedValueOnce({ rows: [existingUser], rowCount: 1 });
+      // First call: reservation INSERT wins (we own the key)
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      // Second call: controller looks up the user
+      .mockResolvedValueOnce({ rows: [existingUser], rowCount: 1 })
+      // Third call (fire-and-forget after 'finish'): persist the 2xx response
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
     const res = await request(app)
       .post('/api/auth/login')
@@ -180,6 +182,47 @@ describe('POST /api/auth/login', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.token).toBe('mock-jwt-token');
+  });
+
+  it('idempotency: replay of a completed key returns the cached body', async () => {
+    db.query
+      // Reservation loses — a row already exists
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      // Lookup finds a completed entry within TTL
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            status: 'completed',
+            response_status: 200,
+            response_body: { token: 'cached-token', user: { id: 1 } },
+            expired: false,
+          },
+        ],
+      });
+
+    const res = await request(app)
+      .post('/api/auth/login')
+      .set('X-Idempotency-Key', 'test-key-123')
+      .send({ email: 'test@example.com', password: 'password123' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.token).toBe('cached-token');
+  });
+
+  it('idempotency: an in-flight key returns 409', async () => {
+    db.query
+      // Reservation loses
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      // Existing row is still processing
+      .mockResolvedValueOnce({ rows: [{ status: 'processing', expired: false }] });
+
+    const res = await request(app)
+      .post('/api/auth/login')
+      .set('X-Idempotency-Key', 'test-key-123')
+      .send({ email: 'test@example.com', password: 'password123' });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.body.error).toBe('Request in progress.');
   });
 });
 

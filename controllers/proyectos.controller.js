@@ -182,8 +182,9 @@ const asociarTecnologiasAProyecto = asyncHandler(async (req, res) => {
 
     const userId = req.usuario ? req.usuario.id : null;
     const ipAddress = req.ip;
-    await client.query("SELECT set_config('audit.user_id', $1, false)", [userId]);
-    await client.query("SELECT set_config('audit.ip_address', $1, false)", [ipAddress]);
+    // is_local=true → transaction-local GUCs, auto-discarded at COMMIT/ROLLBACK.
+    await client.query("SELECT set_config('audit.user_id', $1, true)", [userId]);
+    await client.query("SELECT set_config('audit.ip_address', $1, true)", [ipAddress]);
 
     const tecnologiasExistentes = await client.query(
       'SELECT id from tecnologias WHERE id = ANY($1::bigint[])',

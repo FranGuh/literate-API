@@ -1,7 +1,7 @@
 // app.js
 const express = require('express');
 const path = require('path');
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');

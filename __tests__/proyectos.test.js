@@ -291,8 +291,8 @@ describe('POST /api/proyectos/:proyectoId/tecnologias (batch)', () => {
       query: jest.fn()
         .mockResolvedValueOnce(undefined) // BEGIN
         .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 }) // check proyecto
-        .mockResolvedValueOnce(undefined) // set_config audit.user_id
-        .mockResolvedValueOnce(undefined) // set_config audit.ip_address
+        .mockResolvedValueOnce(undefined) // set_config audit.user_id (is_local=true)
+        .mockResolvedValueOnce(undefined) // set_config audit.ip_address (is_local=true)
         .mockResolvedValueOnce({ rows: [{ id: 1 }, { id: 2 }], rowCount: 2 }) // check tecnologias
         .mockResolvedValueOnce({ rows: [{ proyecto_id: 1, tecnologia_id: 1 }, { proyecto_id: 1, tecnologia_id: 2 }], rowCount: 2 }) // insert
         .mockResolvedValueOnce(undefined), // COMMIT
@@ -307,6 +307,17 @@ describe('POST /api/proyectos/:proyectoId/tecnologias (batch)', () => {
 
     expect(res.statusCode).toBe(201);
     expect(res.body.data).toHaveLength(2);
+
+    // GUCs must be set transaction-local (is_local=true) so audit context does
+    // not leak to the next request that reuses this pooled connection.
+    const userIdSetConfig = mockClient.query.mock.calls.find(
+      (c) => typeof c[0] === 'string' && c[0].includes('audit.user_id')
+    );
+    const ipSetConfig = mockClient.query.mock.calls.find(
+      (c) => typeof c[0] === 'string' && c[0].includes('audit.ip_address')
+    );
+    expect(userIdSetConfig[0]).toBe("SELECT set_config('audit.user_id', $1, true)");
+    expect(ipSetConfig[0]).toBe("SELECT set_config('audit.ip_address', $1, true)");
   });
 
   it('returns 400 when tecnologiaIds is not an array', async () => {
