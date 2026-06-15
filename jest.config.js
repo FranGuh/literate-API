@@ -1,7 +1,7 @@
 // jest.config.js
 module.exports = {
   testEnvironment: 'node',
-  setupFilesAfterSetup: ['./jest.setup.js'],
+  setupFiles: ['./jest.setup.js'],
   testPathIgnorePatterns: ['/node_modules/', '/test-helpers/'],
   collectCoverageFrom: [
     'controllers/**/*.js',
@@ -9,6 +9,7 @@ module.exports = {
     'utils/**/*.js',
     'src/errors/**/*.js',
     'src/validators/**/*.js',
+    'config/**/*.js',
   ],
   coverageThreshold: {
     global: {
