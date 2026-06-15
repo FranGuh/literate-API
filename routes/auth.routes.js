@@ -9,8 +9,10 @@ const { loginLimiter } = require('../config/rateLimiters');
 
 router.post('/register', idempotency, validate(registerSchema), register);
 
-// loginLimiter runs first so account-scoped brute-force throttling happens
-// before any DB work (idempotency reservation / user lookup).
-router.post('/login', loginLimiter, idempotency, validate(loginSchema), login);
+// Login is intentionally NOT idempotent: it is a session-creation action that
+// must always issue a fresh token. Caching it via the idempotency middleware
+// would replay a stale JWT for the whole TTL window. loginLimiter still runs
+// first so account-scoped brute-force throttling happens before any DB work.
+router.post('/login', loginLimiter, validate(loginSchema), login);
 
 module.exports = router;

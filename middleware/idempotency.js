@@ -11,6 +11,9 @@
 //        - expired (> 24 h)               → treat as new (re-reserve).
 //   4. On finish: persist only 2xx (status='completed'); otherwise delete the
 //      placeholder so a transient error cannot block the key for 24 h.
+//   5. On close WITHOUT a prior finish (client disconnect / aborted response):
+//      delete the placeholder — the response was never delivered, so the key
+//      must be freed for retry instead of cached as a bogus default-200.
 
 const crypto = require('crypto');
 const db = require('../config/db');
@@ -100,6 +103,11 @@ const idempotency = async (req, res, next) => {
       return originalJson(data);
     };
 
+    // Free the key so it can be retried. Fire-and-forget: the response is
+    // already over by the time this runs, so a storage failure is non-fatal.
+    const freeKey = () =>
+      db.query('DELETE FROM idempotency_keys WHERE idempotency_key = $1', [dbKey]).catch(() => {});
+
     // Settle the placeholder exactly once when the response ends.
     let settled = false;
     const settle = () => {
@@ -122,12 +130,23 @@ const idempotency = async (req, res, next) => {
         });
       } else {
         // Free the key so a transient failure does not block it for 24 h.
-        db.query('DELETE FROM idempotency_keys WHERE idempotency_key = $1', [dbKey]).catch(() => {});
+        freeKey();
       }
     };
 
+    // A 'close' WITHOUT a preceding 'finish' means the response was aborted
+    // before it was delivered (e.g. the client disconnected mid-request). At
+    // that point res.statusCode is still the default 200, so running `settle`
+    // would cache a bogus 200/empty body and poison the key for the whole TTL.
+    // Free the key instead so the client can safely retry.
+    const abort = () => {
+      if (settled) return;
+      settled = true;
+      freeKey();
+    };
+
     res.on('finish', settle);
-    res.on('close', settle);
+    res.on('close', abort);
 
     next();
   } catch (err) {

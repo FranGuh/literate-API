@@ -172,6 +172,55 @@ describe('idempotency middleware — concurrency', () => {
   });
 });
 
+describe('idempotency middleware — premature disconnect (close without finish)', () => {
+  it('frees the key (DELETE) instead of caching a bogus 200 when the response closes early', async () => {
+    db.query
+      .mockResolvedValueOnce({ rowCount: 1 }) // reservation wins
+      .mockResolvedValueOnce({ rowCount: 1 }); // DELETE on abort
+
+    const req = makeReq();
+    const res = makeRes();
+    const next = jest.fn();
+
+    await idempotency(req, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+
+    // Client disconnects before the handler ever responds: 'close' fires while
+    // res.statusCode is still the default 200 and no body was captured.
+    res.emit('close');
+    await flush();
+
+    const abortCall = db.query.mock.calls[1];
+    expect(abortCall[0]).toContain('DELETE FROM idempotency_keys');
+    // It must NOT persist a completed row from a never-delivered response.
+    const persisted = db.query.mock.calls.find(
+      (c) => typeof c[0] === 'string' && c[0].includes("status = 'completed'")
+    );
+    expect(persisted).toBeUndefined();
+  });
+
+  it('settles only once when finish fires before close (no double cleanup)', async () => {
+    db.query
+      .mockResolvedValueOnce({ rowCount: 1 }) // reservation wins
+      .mockResolvedValueOnce({ rowCount: 1 }); // UPDATE -> completed (on finish)
+
+    const req = makeReq();
+    const res = makeRes();
+    const next = jest.fn();
+
+    await idempotency(req, res, next);
+
+    res.status(201).json({ message: 'created' });
+    res.emit('finish');
+    res.emit('close'); // must be a no-op — already settled by 'finish'
+    await flush();
+
+    // Exactly two queries: reservation + completion. No extra DELETE from close.
+    expect(db.query).toHaveBeenCalledTimes(2);
+    expect(db.query.mock.calls[1][0]).toContain("status = 'completed'");
+  });
+});
+
 describe('idempotency middleware — non-2xx cleanup', () => {
   it('deletes the placeholder (does not cache) on a non-2xx response', async () => {
     db.query

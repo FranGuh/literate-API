@@ -20,6 +20,7 @@ getStorage.mockReturnValue({
 });
 
 const factories = require('../test-helpers/factories');
+const { resetLimiters } = require('../config/rateLimiters');
 
 const setupDefaults = () => {
   db.query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 });
@@ -45,7 +46,11 @@ setupDefaults();
 const request = require('supertest');
 const app = require('../app');
 
-beforeEach(setupDefaults);
+beforeEach(async () => {
+  setupDefaults();
+  // Clear accumulated rate-limit counts so each case stays isolated.
+  await resetLimiters();
+});
 
 // =============================================================================
 // REGISTER
@@ -165,64 +170,34 @@ describe('POST /api/auth/login', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('idempotency: first use reserves the key and runs the handler', async () => {
+  // Login is intentionally NOT idempotent — it is a session-creation action that
+  // must always issue a fresh token. Even when a client sends X-Idempotency-Key,
+  // the request must reach the handler every time and never replay a cached JWT.
+  it('is NOT idempotent: repeated login with the same key always runs the handler', async () => {
     const existingUser = factories.createTestUser();
-    db.query
-      // First call: reservation INSERT wins (we own the key)
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
-      // Second call: controller looks up the user
-      .mockResolvedValueOnce({ rows: [existingUser], rowCount: 1 })
-      // Third call (fire-and-forget after 'finish'): persist the 2xx response
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    db.query.mockResolvedValue({ rows: [existingUser], rowCount: 1 });
+    bcrypt.compare.mockResolvedValue(true);
 
-    const res = await request(app)
-      .post('/api/auth/login')
-      .set('X-Idempotency-Key', 'test-key-123')
-      .send({ email: 'test@example.com', password: 'password123' });
+    const send = () =>
+      request(app)
+        .post('/api/auth/login')
+        .set('X-Idempotency-Key', 'same-key')
+        .send({ email: 'test@example.com', password: 'password123' });
 
-    expect(res.statusCode).toBe(200);
-    expect(res.body.token).toBe('mock-jwt-token');
-  });
+    const first = await send();
+    const second = await send();
 
-  it('idempotency: replay of a completed key returns the cached body', async () => {
-    db.query
-      // Reservation loses — a row already exists
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
-      // Lookup finds a completed entry within TTL
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            status: 'completed',
-            response_status: 200,
-            response_body: { token: 'cached-token', user: { id: 1 } },
-            expired: false,
-          },
-        ],
-      });
+    // Neither request is short-circuited with 409 or a replayed cached body.
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(second.body.token).toBe('mock-jwt-token');
 
-    const res = await request(app)
-      .post('/api/auth/login')
-      .set('X-Idempotency-Key', 'test-key-123')
-      .send({ email: 'test@example.com', password: 'password123' });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.body.token).toBe('cached-token');
-  });
-
-  it('idempotency: an in-flight key returns 409', async () => {
-    db.query
-      // Reservation loses
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
-      // Existing row is still processing
-      .mockResolvedValueOnce({ rows: [{ status: 'processing', expired: false }] });
-
-    const res = await request(app)
-      .post('/api/auth/login')
-      .set('X-Idempotency-Key', 'test-key-123')
-      .send({ email: 'test@example.com', password: 'password123' });
-
-    expect(res.statusCode).toBe(409);
-    expect(res.body.error).toBe('Request in progress.');
+    // The idempotency middleware must never touch the idempotency_keys table
+    // for login (no reservation, no replay).
+    const touchedIdempotency = db.query.mock.calls.some(
+      (c) => typeof c[0] === 'string' && c[0].includes('idempotency_keys')
+    );
+    expect(touchedIdempotency).toBe(false);
   });
 });
 
