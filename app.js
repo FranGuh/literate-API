@@ -4,7 +4,8 @@ const path = require('path');
 require('dotenv').config({ quiet: true });
 const cors = require('cors');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const parseTrustProxy = require('./utils/parseTrustProxy');
+const { authLimiter } = require('./config/rateLimiters');
 
 const authRoutes = require('./routes/auth.routes');
 const proyectosRoutes = require('./routes/proyectos.routes');
@@ -15,7 +16,11 @@ const comentariosRoutes = require('./routes/comentarios.routes');
 const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
-app.set('trust proxy', true);
+// Default to NOT trusting any proxy. A blanket `trust proxy: true` lets a
+// direct client spoof X-Forwarded-For to rotate req.ip and bypass IP-keyed
+// rate limiters. Operators opt in explicitly via TRUST_PROXY (hop count or
+// the exact upstream proxy IPs/subnets). See utils/parseTrustProxy.js.
+app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 const port = process.env.PORT || 4000;
 
 // --- Security: Helmet (applied before all routes) ---
@@ -47,15 +52,8 @@ app.use(express.json());
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-// --- Rate Limiting: auth routes (15 req / 15 min) ---
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 15,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many requests. Please try again later.' },
-});
-
+// --- Rate Limiting: broad auth-surface throttle (15 req / 15 min) ---
+// The per-account login brute-force limiter is applied inside auth.routes.js.
 app.use('/api/auth', authLimiter);
 
 app.get('/', (req, res) => {
