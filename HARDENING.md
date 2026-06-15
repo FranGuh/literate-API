@@ -107,3 +107,34 @@ were no-ops; unbounded pagination/strings enable DoS and 500s.
 **Rejected:** `req.query = parsed.query` (throws — getter-only in Express 5);
 schema `.max()` alone without controller clamp (defense-in-depth); tighten the
 multer regex only (the real boundary is sharp re-encode + server-generated name).
+
+## Implementation Status
+
+All ten decisions are implemented on `harden/local-first-robust`. Each area was
+landed as its own reviewable commit with paired regression tests (strict TDD).
+
+| Decision | Area | Commit | Status |
+| --- | --- | --- | --- |
+| D1 / D2 / D9 | audit GUC, atomic idempotency, pool resilience | `4860519` | Done |
+| D3 | idempotency caching policy + cleanup sweep | `4860519` | Done |
+| D5 | dependency remediation (prod advisories) | `6278928` | Done |
+| D7 | jest bootstrap fix + per-fix regression tests | `6278928` + per-area | Done |
+| D4 / D8 / D10 (multer) | 503 on DB-unreachable, log redaction, Multer mapping | `74a8a48` | Done |
+| D6 | trust proxy default-false + per-account login throttle | `455535a` | Done |
+| D10 | validation contract (assign-back, bounds, json limit, fileFilter) | `43c59a8` | Done |
+
+**Test baseline:** 156 tests across 13 suites, all green, zero real DB connections (fully mocked).
+
+### Corrections found during review
+
+- **D6 — `parseTrustProxy` boot crash (caught by adversarial review, fixed pre-commit).**
+  Express 5 compiles the `trust proxy` value via `proxy-addr` *eagerly* at
+  `app.set()` time. The first implementation used a loose hex/dot/colon regex, so
+  IP-shaped garbage (`abc`, `deadbeef`, an uppercase preset `LOOPBACK`) produced a
+  non-empty list that threw synchronously and crashed the API at boot instead of
+  failing safe. Replaced with real `net.isIP()` validation; any invalid token
+  collapses to the secure `false` default.
+- **D6 — out-of-range CIDR prefix (follow-up fix).** `net.isIP()` validates only
+  the address part, so `10.0.0.0/999`, IPv4 `/33`, and IPv6 `/129` still reached
+  `proxy-addr` and threw `invalid range` at boot. `isIpToken` now range-checks the
+  prefix per family (IPv4 ≤ 32, IPv6 ≤ 128).

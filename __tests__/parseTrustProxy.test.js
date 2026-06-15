@@ -66,6 +66,24 @@ describe('parseTrustProxy', () => {
     expect(parseTrustProxy('::1/128')).toEqual(['::1/128']);
   });
 
+  it('accepts in-range CIDR prefixes at the family boundary', () => {
+    expect(parseTrustProxy('10.0.0.0/0')).toEqual(['10.0.0.0/0']);
+    expect(parseTrustProxy('10.0.0.0/32')).toEqual(['10.0.0.0/32']);
+    expect(parseTrustProxy('::/0')).toEqual(['::/0']);
+    expect(parseTrustProxy('::1/128')).toEqual(['::1/128']);
+  });
+
+  it('rejects out-of-range CIDR prefixes that would crash proxy-addr -> false', () => {
+    // net.isIP accepts the address part, but a prefix above the family max
+    // (IPv4 > 32, IPv6 > 128) makes proxy-addr throw "invalid range" at boot.
+    // These MUST collapse to the secure default, not produce a throwing list.
+    expect(parseTrustProxy('10.0.0.0/999')).toBe(false);
+    expect(parseTrustProxy('10.0.0.0/33')).toBe(false);
+    expect(parseTrustProxy('::1/129')).toBe(false);
+    // A list with one valid subnet plus an out-of-range one rejects the whole list.
+    expect(parseTrustProxy('127.0.0.1, 10.0.0.0/33')).toBe(false);
+  });
+
   // --- Unset / empty / invalid -> false (SECURE DEFAULT) ---
   it('returns false when unset (undefined)', () => {
     expect(parseTrustProxy(undefined)).toBe(false);
@@ -130,6 +148,9 @@ describe('parseTrustProxy', () => {
       'ff',
       'cafe',
       '10.0.0.0/8,cafe',
+      '10.0.0.0/999',
+      '10.0.0.0/33',
+      '::1/129',
       'loopback',
       '127.0.0.1, 10.0.0.0/8',
       '::1/128',

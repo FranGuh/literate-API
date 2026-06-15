@@ -32,12 +32,20 @@ const NAMED_PRESETS = new Set(['loopback', 'linklocal', 'uniquelocal']);
 const isIpToken = (token) => {
   const slash = token.indexOf('/');
   const addr = slash === -1 ? token : token.slice(0, slash);
+  const family = net.isIP(addr); // 0 (invalid), 4 (IPv4), or 6 (IPv6)
+  if (family === 0) return false;
   if (slash !== -1) {
     const suffix = token.slice(slash + 1);
-    // CIDR prefix length: 1-3 digits only.
+    // CIDR prefix length: 1-3 digits AND within the family's valid range
+    // (IPv4 0-32, IPv6 0-128). An out-of-range prefix (e.g. /999, /33, /129)
+    // is accepted by net.isIP on the address part but makes proxy-addr's eager
+    // compile throw "invalid range" at boot, so we reject it here.
     if (!/^\d{1,3}$/.test(suffix)) return false;
+    const prefix = Number(suffix);
+    const maxPrefix = family === 4 ? 32 : 128;
+    if (prefix > maxPrefix) return false;
   }
-  return net.isIP(addr) !== 0;
+  return true;
 };
 
 const isListToken = (token) => {
