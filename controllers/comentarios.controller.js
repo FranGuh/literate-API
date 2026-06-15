@@ -45,8 +45,9 @@ const OBTENER_COMENTARIOS_QUERY = `
 const obtenerComentariosPorProyecto = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 15;
+  // Pagination is coerced + bounded by validate(getComentariosSchema); read the
+  // validated copy (Express 5 req.query is getter-only, so it lives on a mirror).
+  const { page, limit } = req.validatedQuery;
   const offset = (page - 1) * limit;
 
   const paginatedQuery = OBTENER_COMENTARIOS_QUERY + ` LIMIT $2 OFFSET $3`;

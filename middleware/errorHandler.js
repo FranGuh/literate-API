@@ -81,6 +81,13 @@ const errorHandler = (err, req, res, _next) => {
     return res.status(400).json({ error: 'Invalid file upload.' });
   }
 
+  // --- Oversized request body (body-parser entity.too.large) -> 413 ---
+  // express.json({ limit }) raises this before any handler runs. Map it to a
+  // clean 413 instead of leaking body-parser's internal message via the fallback.
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request body too large.' });
+  }
+
   // --- PostgreSQL unique violation ---
   if (err.code === '23505') {
     return res.status(409).json({ error: 'A record with that value already exists.' });

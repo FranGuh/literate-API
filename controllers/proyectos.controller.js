@@ -86,8 +86,9 @@ const OBTENER_PROYECTO_POR_ID_QUERY = `
 // =============================================================================
 
 const obtenerProyectos = asyncHandler(async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 10;
+  // Pagination is coerced + bounded by validate(getProyectosSchema); read the
+  // validated copy (Express 5 req.query is getter-only, so it lives on a mirror).
+  const { page, limit } = req.validatedQuery;
   const offset = (page - 1) * limit;
 
   const paginatedQuery = OBTENER_PROYECTOS_QUERY + ` LIMIT $1 OFFSET $2`;

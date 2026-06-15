@@ -48,7 +48,10 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
-app.use(express.json());
+// Cap JSON body size: a huge payload would otherwise be buffered into memory
+// before any handler runs (DoS vector). An oversized body makes body-parser
+// raise an `entity.too.large` error, which errorHandler maps to 413.
+app.use(express.json({ limit: '64kb' }));
 
 app.use(express.static(path.join(__dirname, 'public')));
 
