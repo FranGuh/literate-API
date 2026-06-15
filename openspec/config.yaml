@@ -1,0 +1,45 @@
+# openspec/config.yaml
+schema: spec-driven
+
+context: |
+  Tech stack: Node.js, Express 5.1, PostgreSQL (pg 8.16 + pg-format), JWT (jsonwebtoken 9.0), bcryptjs 3.0
+  Architecture: MVC; controllers contain business logic + inline SQL; no service layer; audit triggers in DB
+  Testing: Jest 30.2 + supertest 7.1; 1 test file (7 integration cases); tests require live DB (currently broken — Supabase deleted)
+  Style: Pure JS; no linter, formatter, or type checker; mixed Spanish comments + English code
+  Current state: Supabase DB DELETED, AWS S3 DELETED; migration to local PostgreSQL + local file storage needed
+
+testing:
+  runner: jest
+  framework: jest@30.2.0
+  integration: supertest@7.1.4
+  coverage: false
+  linter: false
+  type_checker: false
+  formatter: false
+  test_command: "cross-env NODE_ENV=test jest --testTimeout=10000 --detectOpenHandles"
+
+strict_tdd: false
+
+rules:
+  proposal:
+    - Include rollback plan for risky changes
+  specs:
+    - Use Given/When/Then for scenarios
+    - Use RFC 2119 keywords (MUST, SHALL, SHOULD, MAY)
+  design:
+    - Include sequence diagrams for complex flows
+    - Document architecture decisions with rationale
+  tasks:
+    - Group by phase, use hierarchical numbering
+    - Keep tasks completable in one session
+  apply:
+    - Follow existing code patterns (CommonJS require, no ES modules)
+    - Controllers call db directly; maintain this pattern unless explicitly refactoring
+    tdd: false
+    test_command: "cross-env NODE_ENV=test jest --testTimeout=10000 --detectOpenHandles"
+  verify:
+    test_command: "cross-env NODE_ENV=test jest --testTimeout=10000 --detectOpenHandles"
+    build_command: "npm start"
+    coverage_threshold: 0
+  archive:
+    - Warn before merging destructive deltas

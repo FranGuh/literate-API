@@ -1,124 +1,88 @@
 const db = require('../config/db');
+const asyncHandler = require('../utils/asyncHandler');
+const { ValidationError, NotFoundError, ConflictError } = require('../src/errors/AppError');
 
 let cache = {
-    tecnologias: null,
-    timestamp: null
+  tecnologias: null,
+  timestamp: null,
 };
 
 const OBTENER_TECNOLOGIAS_QUERY = 'SELECT * FROM tecnologias ORDER BY id DESC';
 
-const obtenerTecnologias = async (req, res) => {
-    try {
-        if (cache.tecnologias) {
-            return res.json(cache.tecnologias);
-        }
+const obtenerTecnologias = asyncHandler(async (req, res) => {
+  if (cache.tecnologias) {
+    return res.json(cache.tecnologias);
+  }
 
-        const { rows } = await db.query(OBTENER_TECNOLOGIAS_QUERY);
+  const { rows } = await db.query(OBTENER_TECNOLOGIAS_QUERY);
 
-        cache.tecnologias = rows;
+  cache.tecnologias = rows;
 
-        res.json(rows);
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-};
+  res.json(rows);
+});
 
-const crearTecnologia = async (req, res) => {
-    try {
-        const { nombre } = req.body;
+const crearTecnologia = asyncHandler(async (req, res) => {
+  const { nombre } = req.body;
 
-        if (!nombre) {
-            return res.status(400).json({ error: 'El campo nombre es requerido.' });
-        }
+  if (!nombre) {
+    throw new ValidationError('The name field is required.');
+  }
 
-        const { rows } = await db.queryWithAudit(
-            'INSERT INTO tecnologias (nombre) VALUES ($1) RETURNING *',
-            [nombre],
-            req
-        );
+  const { rows } = await db.queryWithAudit(
+    'INSERT INTO tecnologias (nombre) VALUES ($1) RETURNING *',
+    [nombre],
+    req
+  );
 
-        cache.tecnologias = null; // Invalidar el caché
+  cache.tecnologias = null;
 
-        res.status(201).json({ message: 'Tecnologia creada exitosamente', data: rows[0] });
-    } catch (error) {
-        if (error.code === '23505') { // Error de unicidad
-            return res.status(400).json({ error: `La tecnología '${req.body.nombre}' ya existe.` });
-        }
-        res.status(500).json({ error: error.message });
-    }
-};
+  res.status(201).json({ message: 'Technology created successfully.', data: rows[0] });
+});
 
-// =============================================================================
-// ¡NUEVAS FUNCIONES AÑADIDAS!
-// =============================================================================
+const actualizarTecnologia = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { nombre } = req.body;
 
-/*Actualiza el nombre de una tecnología existente.*/
-const actualizarTecnologia = async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { nombre } = req.body;
-        const usuarioId = req.usuario.id; // Asumimos que solo un admin puede editar
+  if (!nombre) {
+    throw new ValidationError('The name field is required.');
+  }
 
-        if (!nombre) {
-            return res.status(400).json({ error: 'El campo nombre es requerido.' });
-        }
+  const { rows, rowCount } = await db.queryWithAudit(
+    'UPDATE tecnologias SET nombre = $1 WHERE id = $2 RETURNING *',
+    [nombre, id],
+    req
+  );
 
-        const { rows, rowCount } = await db.queryWithAudit(
-            'UPDATE tecnologias SET nombre = $1 WHERE id = $2 RETURNING *',
-            [nombre, id],
-            req
-        );
+  if (rowCount === 0) {
+    throw new NotFoundError('Technology not found.');
+  }
 
-        if (rowCount === 0) {
-            return res.status(404).json({ error: 'Tecnología no encontrada.' });
-        }
-        
-        cache.tecnologias = null; // Invalidar el caché
+  cache.tecnologias = null;
 
-        res.json({ message: 'Tecnología actualizada exitosamente', data: rows[0] });
+  res.json({ message: 'Technology updated successfully.', data: rows[0] });
+});
 
-    } catch (error) {
-        if (error.code === '23505') { // Error de unicidad
-            return res.status(400).json({ error: `El nombre '${req.body.nombre}' ya existe.` });
-        }
-        res.status(500).json({ error: error.message });
-    }
-};
+const eliminarTecnologia = asyncHandler(async (req, res) => {
+  const { id } = req.params;
 
-/**
- * Elimina una tecnología.
- * Fallará si la tecnología está siendo usada por algún proyecto.
- */
-const eliminarTecnologia = async (req, res) => {
-    try {
-        const { id } = req.params;
+  const { rowCount } = await db.queryWithAudit(
+    'DELETE FROM tecnologias WHERE id = $1',
+    [id],
+    req
+  );
 
-        const { rowCount } = await db.queryWithAudit(
-            'DELETE FROM tecnologias WHERE id = $1',
-            [id],
-            req
-        );
+  if (rowCount === 0) {
+    throw new NotFoundError('Technology not found.');
+  }
 
-        if (rowCount === 0) {
-            return res.status(404).json({ error: 'Tecnología no encontrada.' });
-        }
+  cache.tecnologias = null;
 
-        cache.tecnologias = null; // Invalidar el caché
-
-        res.json({ message: 'Tecnología eliminada exitosamente' });
-
-    } catch (error) {
-        // Error de violación de FOREIGN KEY
-        if (error.code === '23503') { 
-            return res.status(400).json({ error: 'No se puede eliminar la tecnología porque está siendo usada por uno o más proyectos.' });
-        }
-        res.status(500).json({ error: error.message });
-    }
-};
+  res.json({ message: 'Technology deleted successfully.' });
+});
 
 module.exports = {
-    obtenerTecnologias,
-    crearTecnologia,
-    actualizarTecnologia, 
-    eliminarTecnologia  
+  obtenerTecnologias,
+  crearTecnologia,
+  actualizarTecnologia,
+  eliminarTecnologia,
 };

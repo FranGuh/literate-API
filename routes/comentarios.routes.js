@@ -1,29 +1,30 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/auth.middleware');
+const validate = require('../middleware/validate');
+const idempotency = require('../middleware/idempotency');
 const {
-    obtenerComentariosPorProyecto,
-    crearComentario,
-    actualizarComentario,
-    eliminarComentario,
-    toggleLikeAComentario
+  getComentariosSchema,
+  createComentarioSchema,
+  updateComentarioSchema,
+  deleteComentarioSchema,
+  likeComentarioSchema,
+} = require('../src/validators/comentarios.schema');
+const {
+  obtenerComentariosPorProyecto,
+  crearComentario,
+  actualizarComentario,
+  eliminarComentario,
+  toggleLikeAComentario,
 } = require('../controllers/comentarios.controller');
 
 // --- RUTAS PÚBLICAS ---
-// Obtiene todos los comentarios (y sus respuestas) para un proyecto específico
-router.get('/proyecto/:id', obtenerComentariosPorProyecto);
+router.get('/proyecto/:id', validate(getComentariosSchema), obtenerComentariosPorProyecto);
 
-// --- RUTAS PROTEGIDAS (Requieren autenticación) ---
-// Crea un nuevo comentario (o una respuesta)
-router.post('/', authMiddleware, crearComentario);
-
-// Edita un comentario propio
-router.patch('/:id', authMiddleware, actualizarComentario);
-
-// Elimina un comentario propio
-router.delete('/:id', authMiddleware, eliminarComentario);
-
-// Da o quita like a un comentario
-router.post('/:id/like', authMiddleware, toggleLikeAComentario);
+// --- RUTAS PROTEGIDAS ---
+router.post('/', authMiddleware, idempotency, validate(createComentarioSchema), crearComentario);
+router.patch('/:id', authMiddleware, idempotency, validate(updateComentarioSchema), actualizarComentario);
+router.delete('/:id', authMiddleware, validate(deleteComentarioSchema), eliminarComentario);
+router.post('/:id/like', authMiddleware, idempotency, validate(likeComentarioSchema), toggleLikeAComentario);
 
 module.exports = router;

@@ -1,13 +1,13 @@
 // routes/auth.routes.js
 const express = require('express');
 const router = express.Router();
-const bcrypt = require('bcryptjs');
+const { register, login } = require('../controllers/auth.controller');
+const { registerSchema, loginSchema } = require('../src/validators/auth.schema');
+const validate = require('../middleware/validate');
+const idempotency = require('../middleware/idempotency');
 
-const { register, login } = require('../controllers/auth.controller'); 
+router.post('/register', idempotency, validate(registerSchema), register);
 
-
-router.post('/register', register);
-
-router.post('/login', login);
+router.post('/login', idempotency, validate(loginSchema), login);
 
 module.exports = router;

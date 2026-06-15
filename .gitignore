@@ -11,10 +11,19 @@ node_modules
 dist
 dist-ssr
 *.local
+
+# Environment files — never commit secrets. .env.example is the safe template.
 .env
-.env.test
-*.md
+.env.*
+!.env.example
+
+# Test / build artifacts
+coverage/
 /database/*
+/uploads
+
+# SDD agent registry (auto-generated)
+.atl/
 
 # Editor directories and files
 .vscode/*
