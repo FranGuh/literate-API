@@ -2,32 +2,45 @@
   "name": "portfolioapi",
   "version": "1.0.0",
   "main": "index.js",
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
   "scripts": {
     "test": "cross-env NODE_ENV=test jest --testTimeout=10000 --detectOpenHandles",
-    "start": "nodemon index.js"
+    "start": "nodemon index.js",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "audit:ci": "npm audit --omit=dev --audit-level=high"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "aws-sdk": "^2.1692.0",
     "bcryptjs": "^3.0.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "express-rate-limit": "^8.5.2",
+    "helmet": "^8.2.0",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^2.0.2",
-    "multer-s3": "^3.0.1",
+    "multer": "^2.1.1",
     "pg": "^8.16.3",
     "pg-format": "^1.0.4",
-    "sharp": "^0.34.4"
+    "pino": "^10.3.1",
+    "pino-http": "^11.0.0",
+    "sharp": "^0.34.4",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "cross-env": "^10.1.0",
+    "eslint": "^8.57.1",
     "jest": "^30.2.0",
     "nodemon": "^3.1.10",
+    "prettier": "^3.8.4",
     "supertest": "^7.1.4"
   }
 }

@@ -2,143 +2,96 @@
 const db = require('../config/db');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const asyncHandler = require('../utils/asyncHandler');
+const { ValidationError, AuthError } = require('../src/errors/AppError');
 
-// --- Función auxiliar para dominio (si la necesitas) ---
 const getCookieDomain = () => {
-  return process.env.NODE_ENV === 'production' ? '.plynte.com' : undefined; 
+  return process.env.NODE_ENV === 'production' ? '.plynte.com' : undefined;
 };
 
-const register = async (req, res) => {
-    try {
-        const { nombre, email, password } = req.body;
-        if (!nombre || !email || !password) {
-            return res.status(400).json({ msg: 'Incluye los demas campos'});
-        }
+const register = asyncHandler(async (req, res) => {
+  const { nombre, email, password } = req.body;
+  if (!nombre || !email || !password) {
+    throw new ValidationError('Please include nombre, email, and password.');
+  }
 
-        const salt = await bcrypt.genSalt(10);
-        const contraseña_hash = await bcrypt.hash(password, salt);
+  const salt = await bcrypt.genSalt(10);
+  const contraseña_hash = await bcrypt.hash(password, salt);
 
-        // Pedimos que nos devuelva más datos del usuario recién creado
-        const { rows } = await db.query(
-            "INSERT INTO usuarios (nombre, email, contraseña_hash) VALUES ($1,$2,$3) RETURNING id, nombre, email", // Añadido nombre
-            [nombre, email, contraseña_hash]
-            // Quitamos 'req' que no se usa aquí
-        );
+  const { rows } = await db.query(
+    'INSERT INTO usuarios (nombre, email, contraseña_hash) VALUES ($1,$2,$3) RETURNING id, nombre, email',
+    [nombre, email, contraseña_hash]
+  );
 
-        if (rows.length === 0) {
-             throw new Error("No se pudo registrar al usuario."); // Mejor manejo de error
-        }
-        
-        const nuevoUsuario = rows[0]; // Usuario recién creado
-        const payload = { usuario: { id: nuevoUsuario.id }};
+  if (rows.length === 0) {
+    throw new Error('Failed to register user.');
+  }
 
-        jwt.sign(
-            payload,
-            process.env.JWT_SECRET,
-            { expiresIn: '24h' },
-            (err, token) => {
-                if (err) {
-                     console.error("Error al firmar token en registro:", err);
-                     // Importante lanzar el error para que lo capture el catch principal
-                     return res.status(500).json({ error: 'Error al generar token' }); 
-                }
-                
-                // --- Preparamos userResponse CON los datos del nuevo usuario ---
-                 const userResponse = {
-                    id: nuevoUsuario.id,
-                    nombre: nuevoUsuario.nombre, // Ahora tenemos el nombre
-                    email: nuevoUsuario.email
-                };
+  const nuevoUsuario = rows[0];
+  const payload = { usuario: { id: nuevoUsuario.id } };
 
-                // Enviamos token Y user
-                res.status(201).json({ 
-                    msg: 'Usuario registrado y logueado', 
-                    token, 
-                    user: userResponse
-                });
-            }
-        );
+  const token = await new Promise((resolve, reject) => {
+    jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '24h' }, (err, signed) => {
+      if (err) return reject(err);
+      resolve(signed);
+    });
+  });
 
-    } catch (error) {
-        if (error.code === '23505') { 
-            return res.status(400).json({ error: `El email '${req.body.email}' ya esta asociado a una cuenta.`});
-        }
-        console.error("Error en register catch:", error.message);
-        res.status(500).json({ error:'Error en el registro' });
-    }
-};
+  const userResponse = {
+    id: nuevoUsuario.id,
+    nombre: nuevoUsuario.nombre,
+    email: nuevoUsuario.email,
+  };
 
-const login = async (req, res) => {
-    try {
-        console.log("LOGIN: Recibida petición para:", req.body.email); // LOG 1
-        const { email, password } = req.body;
-        if (!email || !password) {
-            return res.status(400).json({ msg: 'Introduce los campos!'});
-        }
+  res.status(201).json({
+    msg: 'Usuario registrado y logueado',
+    token,
+    user: userResponse,
+  });
+});
 
-        console.log("LOGIN: Consultando base de datos..."); // LOG 2
-        // Pedimos todos los datos necesarios del usuario
-        const { rows } = await db.query("SELECT id, nombre, email, contraseña_hash FROM usuarios WHERE email = $1", [email]);
-        console.log("LOGIN: Consulta a BD completada. Usuarios encontrados:", rows.length); // LOG 3
-        
-        if (rows.length === 0) {
-            console.log("LOGIN: Usuario no encontrado."); // LOG 4
-            // Usar 401 para Unauthorized es más estándar que 400
-            return res.status(401).json({ msg: 'Credenciales inválidas' }); 
-        }
+const login = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
+  if (!email || !password) {
+    throw new ValidationError('Email and password are required.');
+  }
 
-        const usuarioEncontrado = rows[0]; // Guardamos al usuario encontrado
-        console.log("LOGIN: Comparando contraseña..."); // LOG 5
-        const isMatch = await bcrypt.compare(password, usuarioEncontrado.contraseña_hash);
-        console.log("LOGIN: Comparación completada. Coincide:", isMatch); // LOG 6
+  const { rows } = await db.query(
+    'SELECT id, nombre, email, contraseña_hash FROM usuarios WHERE email = $1',
+    [email]
+  );
 
-        if (!isMatch) {
-            console.log("LOGIN: Contraseña incorrecta."); // LOG 7
-            return res.status(401).json({ msg: 'Credenciales inválidas' }); // Usar 401
-        }
+  if (rows.length === 0) {
+    throw new AuthError('Invalid credentials.');
+  }
 
-        // --- CONSTRUIMOS userResponse ANTES de jwt.sign ---
-        const userResponse = {
-            id: usuarioEncontrado.id,
-            nombre: usuarioEncontrado.nombre,
-            email: usuarioEncontrado.email
-            // Añade aquí otros campos seguros que quieras enviar
-        };
-        // ---
+  const usuarioEncontrado = rows[0];
+  const isMatch = await bcrypt.compare(password, usuarioEncontrado.contraseña_hash);
 
-        console.log("LOGIN: Firmando token JWT..."); // LOG 8
-        const payload = { usuario: { id: usuarioEncontrado.id }}; // El payload del token solo necesita el ID
+  if (!isMatch) {
+    throw new AuthError('Invalid credentials.');
+  }
 
-        jwt.sign(
-            payload,
-            process.env.JWT_SECRET,
-            { expiresIn: '24h' },
-            (err, token) => {
-                if (err) {
-                    console.error("LOGIN: Error al firmar JWT!", err); // LOG 9 (ERROR)
-                    // Lanzar error aquí no funciona bien con callbacks, mejor enviar respuesta de error
-                    return res.status(500).json({ error: 'Error al generar token' });
-                }
-                console.log("LOGIN: Token firmado. Enviando respuesta..."); // LOG 10
-                
-                // ¡Ahora sí! Enviamos token y el userResponse que creamos antes
-                res.status(200).json({ token, user: userResponse }); 
-            }
-        );
-        
-    } catch (error) {
-         // Quitamos los checks de error específicos de registro que estaban aquí por error
-         console.error("LOGIN: Error en el bloque catch!", error.message); // LOG 11 (ERROR)
-         res.status(500).json({ error: error.message || 'Error en el servidor durante el login' });
-    }
-};
+  const userResponse = {
+    id: usuarioEncontrado.id,
+    nombre: usuarioEncontrado.nombre,
+    email: usuarioEncontrado.email,
+  };
 
-// --- Logout sigue igual ---
+  const payload = { usuario: { id: usuarioEncontrado.id } };
+
+  const token = await new Promise((resolve, reject) => {
+    jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '24h' }, (err, signed) => {
+      if (err) return reject(err);
+      resolve(signed);
+    });
+  });
+
+  res.status(200).json({ token, user: userResponse });
+});
+
 const logout = (req, res) => {
-    // Ya no usamos cookies, así que el logout es más simple (opcionalmente invalidar token si usas blacklist)
-    // Por ahora, solo respondemos éxito. El frontend limpiará su localStorage.
-    res.status(200).json({ msg: 'Logout procesado en backend' }); 
+  res.status(200).json({ msg: 'Logout processed on backend.' });
 };
 
 module.exports = { register, login, logout };
-

@@ -1,10 +1,13 @@
 // config/upload.js
 const multer = require('multer');
+const { ValidationError } = require('../src/errors/AppError');
 
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
-        fileSize: 10 * 1024 * 1024 
+        // Oversized files raise a MulterError(LIMIT_FILE_SIZE) which errorHandler
+        // maps to 413.
+        fileSize: 10 * 1024 * 1024
     },
     // Filtro
     fileFilter: function (req, file, cb) {
@@ -15,7 +18,9 @@ const upload = multer({
         if (mimetype && extname) {
             return cb(null, true);
         }
-        cb(new Error("Error: Solo se permiten archivos de imagen (jpeg, jpg, png, gif, webp)"));
+        // Pass an operational ValidationError (not a raw Error) so errorHandler
+        // returns a clean 400 instead of an unhandled 500.
+        cb(new ValidationError('Only image files are allowed (jpeg, jpg, png, gif, webp).'));
     }
 });
 
