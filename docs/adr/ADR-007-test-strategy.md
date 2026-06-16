@@ -112,7 +112,7 @@ undo. With one, the fix becomes an invariant the suite defends forever.
   coverage signal now includes the `config/**` layer that D1/D8/D9 modified.
   Thresholds are a true ratchet — CI fails on regression, not on honest
   in-progress work. Every hardening fix ships with a regression test, so the
-  full suite (156 tests across 13 suites) is the durable contract that defends
+  full suite (160 tests across 14 suites) is the durable contract that defends
   all ten decisions. The harness no longer manufactures false confidence.
 - **Trade-offs / residual risk:** `.env.test` is intentionally gitignored
   (`.gitignore`: `.env.*` with `!.env.example`), so the harness depends on a file
@@ -147,7 +147,7 @@ undo. With one, the fix becomes an invariant the suite defends forever.
   (D2/D3 — atomic reserve, 2xx-only caching), `validate.test.js` (D10 —
   assign-back and bounds), `db.test.js` (D1/D9 — pool, transaction-local GUC),
   and `logger.test.js` (D8 — redaction). Full run:
-  **156 passed, 13 suites, 0 real DB connections** (all boundaries mocked).
+  **160 passed, 14 suites, 0 real DB connections** (all boundaries mocked).
 
 ## Corrections During Review
 

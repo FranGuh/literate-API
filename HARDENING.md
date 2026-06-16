@@ -123,7 +123,7 @@ landed as its own reviewable commit with paired regression tests (strict TDD).
 | D6 | trust proxy default-false + per-account login throttle | `455535a` | Done |
 | D10 | validation contract (assign-back, bounds, json limit, fileFilter) | `43c59a8` | Done |
 
-**Test baseline:** 156 tests across 13 suites, all green, zero real DB connections (fully mocked).
+**Test baseline:** 160 tests across 14 suites, all green, zero real DB connections (fully mocked).
 
 ### Corrections found during review
 

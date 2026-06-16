@@ -131,7 +131,7 @@ supported Node/npm.
   which exits non-zero on any high+ production advisory and currently reports
   `found 0 vulnerabilities`. The same commit also fixed the Jest bootstrap (D7);
   with `setupFiles` correctly loading `jest.setup.js`/`.env.test`, the full suite
-  runs green (75/75 at the time of this commit; **156 tests / 13 suites** green at
+  runs green (75/75 at the time of this commit; **160 tests / 14 suites** green at
   the current branch tip after later decisions landed). That green suite is the
   proof that the in-range bump introduced no behavioral regression.
 
