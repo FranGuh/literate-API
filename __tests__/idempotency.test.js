@@ -170,6 +170,29 @@ describe('idempotency middleware — concurrency', () => {
     // Third call re-reserves the stale key.
     expect(db.query.mock.calls[2][0]).toContain("status = 'processing'");
   });
+
+  it('re-reserves via ON CONFLICT DO UPDATE when the row vanishes between INSERT and SELECT', async () => {
+    // Simulates the cleanup window: INSERT conflicts (rowCount 0), but by the
+    // time the follow-up SELECT runs the row is gone (rows: []). The middleware
+    // must upsert a new placeholder and still hand off to the handler.
+    db.query
+      .mockResolvedValueOnce({ rowCount: 0 }) // reservation conflicts
+      .mockResolvedValueOnce({ rows: [] })    // SELECT finds nothing — row vanished
+      .mockResolvedValueOnce({ rowCount: 1 }); // re-reserve INSERT ... ON CONFLICT DO UPDATE
+
+    const req = makeReq();
+    const res = makeRes();
+    const next = jest.fn();
+
+    await idempotency(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+
+    const reReserveCall = db.query.mock.calls[2];
+    expect(reReserveCall[0]).toContain('ON CONFLICT (idempotency_key) DO UPDATE');
+    expect(reReserveCall[0]).toContain("status = 'processing'");
+    expect(reReserveCall[1]).toEqual([expect.any(String)]);
+  });
 });
 
 describe('idempotency middleware — premature disconnect (close without finish)', () => {
@@ -246,5 +269,44 @@ describe('idempotency middleware — non-2xx cleanup', () => {
       (c) => typeof c[0] === 'string' && c[0].includes("status = 'completed'")
     );
     expect(persisted).toBeUndefined();
+  });
+});
+
+// Unauthenticated routes (e.g. POST /api/auth/register, which runs the
+// idempotency middleware BEFORE any auth) have no req.usuario, so the key falls
+// back to the shared 'anonymous' user scope. These tests lock that contract: the
+// scope is intentional and load-bearing for /register, and distinct payloads
+// must never collide across anonymous callers (the body hash keeps them apart).
+describe('idempotency middleware — anonymous (unauthenticated) scoping', () => {
+  it('scopes the key to "anonymous" + route + body hash when req.usuario is absent', async () => {
+    db.query.mockResolvedValueOnce({ rowCount: 1 }); // reservation wins
+
+    const req = makeReq({
+      usuario: undefined,
+      baseUrl: '/api/auth',
+      path: '/register',
+      body: { email: 'a@example.com', password: 'secret-1' },
+    });
+    const next = jest.fn();
+
+    await idempotency(req, makeRes(), next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    const reservedKey = db.query.mock.calls[0][1][0];
+    expect(reservedKey).toMatch(/^anonymous:POST:\/api\/auth\/register:[a-f0-9]{64}$/);
+  });
+
+  it('gives two anonymous requests with different bodies different keys (distinct registrations never collide)', async () => {
+    db.query.mockResolvedValue({ rowCount: 1 }); // every reservation wins
+
+    const base = { usuario: undefined, baseUrl: '/api/auth', path: '/register' };
+    await idempotency(makeReq({ ...base, body: { email: 'a@example.com' } }), makeRes(), jest.fn());
+    await idempotency(makeReq({ ...base, body: { email: 'b@example.com' } }), makeRes(), jest.fn());
+
+    const keyA = db.query.mock.calls[0][1][0];
+    const keyB = db.query.mock.calls[1][1][0];
+    expect(keyA).not.toBe(keyB);
+    expect(keyA.startsWith('anonymous:')).toBe(true);
+    expect(keyB.startsWith('anonymous:')).toBe(true);
   });
 });

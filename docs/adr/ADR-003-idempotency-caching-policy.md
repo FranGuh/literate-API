@@ -107,12 +107,20 @@ Three coordinated changes, all in the caching path:
     hourly sweep reclaims them, so lookups stay fast.
 
 - **Trade-offs / residual risk:**
-  - **Multi-instance double-sweep.** Every process runs its own `setInterval`, so in
-    a horizontally-scaled deployment the `DELETE` fires N times per hour. It is
-    idempotent and harmless (extra no-op deletes), but wasteful. The follow-up,
-    documented inline at `index.js:38-41`, is to move the sweep to a single external
-    scheduled job (`pg_cron` or a dedicated worker) so it runs exactly once per
-    interval.
+  - **Multi-instance double-sweep — resolved.** Every process runs its own
+    `setInterval`, so in a horizontally-scaled deployment the `DELETE` would fire N
+    times per hour. **Resolution (follow-up #1):** the sweep now runs behind a
+    transaction-scoped Postgres advisory lock (`pg_try_advisory_xact_lock`) in
+    `utils/idempotencyCleanup.js`. The lock is acquired inside a `WITH` CTE that
+    gates the `DELETE`; only the instance that wins the lock executes the delete —
+    on the others the non-blocking try returns `false`, so they skip the delete
+    harmlessly. The
+    xact-scoped lock auto-releases at statement end, making it pool-safe (no explicit
+    `pg_advisory_unlock` required). Operators who prefer an external scheduler
+    (cron, pg_cron wrapper, dedicated worker) can call
+    `npm run cleanup:idempotency` (`scripts/cleanup-idempotency-keys.js`) instead;
+    the in-process `setInterval` can be left running alongside it without risk of
+    double-deletion (the advisory lock still guards it).
   - **Persistence is best-effort.** The completion `UPDATE` and the failure `DELETE`
     both run after the response is already flushed (`res.on('finish'|'close')`) and
     swallow their errors. A storage failure at settle time cannot corrupt the
