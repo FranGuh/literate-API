@@ -3,6 +3,7 @@
 const app = require('./app');
 const logger = require('./config/logger');
 const db = require('./config/db');
+const { cleanupExpiredIdempotencyKeys } = require('./utils/idempotencyCleanup');
 
 // --- Startup validation (fail-fast before binding the port) ---
 // A missing/weak secret or DB URL must crash at boot, not silently mid-request.
@@ -36,12 +37,13 @@ server.on('error', (err) => {
 
 // --- Idempotency key cleanup ---
 // Hourly sweep of expired idempotency keys (TTL: 24h).
-// NOTE: in a multi-instance deployment, every instance would run this. Move it
-// to a single external scheduled job (e.g. pg_cron or a dedicated worker) so the
-// DELETE runs exactly once per interval.
+// The sweep runs behind a transaction-scoped Postgres advisory lock so only one
+// instance executes the DELETE per tick in a horizontally-scaled deployment.
+// Operators may instead run `npm run cleanup:idempotency` from an external
+// scheduler (cron / pg_cron wrapper) and disable nothing else.
 const CLEANUP_INTERVAL_MS = 3_600_000; // 1 hour
 const cleanupInterval = setInterval(() => {
-  db.query("DELETE FROM idempotency_keys WHERE created_at < now() - interval '24 hours'").catch(
+  cleanupExpiredIdempotencyKeys().catch(
     (err) => logger.error({ err }, 'Idempotency key cleanup failed')
   );
 }, CLEANUP_INTERVAL_MS);
