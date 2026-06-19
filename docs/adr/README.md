@@ -7,6 +7,10 @@ alternatives that were considered and rejected — lives in
 [`../../HARDENING.md`](../../HARDENING.md); each decision is also captured as its
 own standalone ADR here.
 
+> Start here: **[ADR-000 — System Overview and Rationale](ADR-000-system-overview-and-rationale.md)**
+> for the whole-system picture; the ADRs below cover the individual hardening
+> decisions.
+
 ## What this pass was
 
 The hardening pass was driven by an **adversarial 7-dimension audit** that
@@ -16,7 +20,7 @@ commit alongside a **paired regression test** under strict TDD: every fix ships
 with a test that fails before the change and passes after, so each decision
 becomes an invariant the suite defends rather than a one-time event.
 
-The full test suite is currently **156 tests across 13 suites, all green, with
+The full test suite is currently **160 tests across 14 suites, all green, with
 zero real DB connections** (every boundary — `pg`, `jsonwebtoken`, HTTP — is
 mocked).
 
